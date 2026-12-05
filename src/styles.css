@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #050806;
+  --color-panel: #101610;
+  --color-ink: #d7e7c8;
+  --color-dim: #7d9174;
+  --color-amber: #f0a202;
+  --color-phosphor: #b7f27a;
+  --color-rec: #ff3b30;
+  --color-line: #243028;
+  --font-display: "Rajdhani", "Arial Narrow", sans-serif;
+  --font-mono: "Share Tech Mono", ui-monospace, monospace;
+  --radius-sm: 2px;
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-display);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) { cursor: pointer; }
+  :focus-visible {
+    outline: 2px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+}
+
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+.safe-top { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+.safe-probe {
+  position: absolute; top: 0; left: 0; width: 0;
+  height: env(safe-area-inset-top); pointer-events: none;
+}
+.source-video { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.player-frame { max-height: 52dvh; width: 100%; background: var(--color-bg); }
+.scrim-bottom { background: linear-gradient(to top, var(--color-bg), transparent); }
+.app-in { animation: sollog-rise 420ms ease both; }
+@keyframes sollog-rise { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app-in { animation: none; } }
