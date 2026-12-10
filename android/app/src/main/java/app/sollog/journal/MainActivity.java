@@ -53,13 +53,7 @@ public class MainActivity extends Activity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
-                runOnUiThread(() -> {
-                    pendingWebPermission = request;
-                    if (hasCapturePermissions()) {
-                        request.grant(request.getResources());
-                        pendingWebPermission = null;
-                    } else requestNeededPermissions();
-                });
+                runOnUiThread(() -> grantCapture(request, true));
             }
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
@@ -74,14 +68,30 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != PERMISSIONS || pendingWebPermission == null) return;
-        if (hasCapturePermissions()) pendingWebPermission.grant(pendingWebPermission.getResources());
-        else pendingWebPermission.deny();
-        pendingWebPermission = null;
+        grantCapture(pendingWebPermission, false);
     }
 
-    private boolean hasCapturePermissions() {
-        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    private void grantCapture(PermissionRequest request, boolean ask) {
+        List<String> granted = new ArrayList<>();
+        for (String resource : request.getResources()) {
+            boolean video = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)
+                && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+            boolean audio = PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            if (video || audio) granted.add(resource);
+        }
+        if (!granted.isEmpty()) {
+            request.grant(granted.toArray(new String[0]));
+            pendingWebPermission = null;
+            return;
+        }
+        if (ask) {
+            pendingWebPermission = request;
+            requestNeededPermissions();
+            return;
+        }
+        request.deny();
+        pendingWebPermission = null;
     }
 
     private void requestNeededPermissions() {

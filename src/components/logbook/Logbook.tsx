@@ -37,14 +37,41 @@ function cameraMessage(error: unknown) {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError" || name === "PermissionDeniedError") return "Accès refusé. Autorisez la caméra et le micro, puis réessayez.";
   if (name === "NotFoundError") return "Aucune caméra détectée sur cet appareil.";
-  if (name === "NotReadableError") return "La caméra est déjà utilisée par une autre application.";
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") return "La caméra n'a pas démarré. Fermez SOLLOG depuis les applications récentes, rouvrez-le, puis réessayez.";
   return "Impossible d'ouvrir la caméra.";
 }
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+function stopStream(stream: MediaStream | null) {
+  stream?.getTracks().forEach((track) => track.stop());
+}
 async function openStream(facing: Facing) {
-  const audio = { echoCancellation: true, noiseSuppression: true };
-  const videoBase = { width: { ideal: 1280 }, height: { ideal: 720 } };
-  try { return await navigator.mediaDevices.getUserMedia({ audio, video: { ...videoBase, facingMode: { exact: facing } } }); }
-  catch { return await navigator.mediaDevices.getUserMedia({ audio, video: { ...videoBase, facingMode: facing } }); }
+  const attempts: MediaStreamConstraints[] = [
+    { audio: true, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } },
+    { audio: true, video: { facingMode: facing } },
+    { audio: false, video: { facingMode: facing } },
+    { audio: true, video: true },
+    { audio: false, video: true },
+  ];
+  let last: unknown = new Error("camera");
+  for (let i = 0; i < attempts.length; i += 1) {
+    if (i > 0) await wait(700);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+      if (!stream.getVideoTracks().length) {
+        stopStream(stream);
+        last = new DOMException("Pas de piste vidéo", "NotFoundError");
+        continue;
+      }
+      return stream;
+    } catch (error) {
+      last = error;
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") throw error;
+    }
+  }
+  throw last;
 }
 function createRecorder(stream: MediaStream, mime: string) {
   if (!mime) return new MediaRecorder(stream);
@@ -171,14 +198,45 @@ export function Logbook() {
   async function attach(stream: MediaStream) { const video = videoRef.current; if (!video) return; video.srcObject = stream; video.muted = true; await video.play(); }
   async function arm(nextFacing = facing) {
     setCameraError(""); setPhase("starting");
-    try { const stream = await openStream(nextFacing); streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = stream; await attach(stream); setFacing(nextFacing); setPhase("live"); }
-    catch (error) { setPhase("error"); setCameraError(cameraMessage(error)); }
+    const previous = streamRef.current;
+    streamRef.current = null;
+    stopStream(previous);
+    if (videoRef.current) videoRef.current.srcObject = null;
+    if (previous) await wait(500);
+    try {
+      const stream = await openStream(nextFacing);
+      streamRef.current = stream;
+      await attach(stream);
+      setFacing(nextFacing);
+      setPhase("live");
+    } catch (error) {
+      setPhase("error");
+      setCameraError(cameraMessage(error));
+    }
   }
   async function flip() {
     if (recording || phase !== "live") return;
     const next: Facing = facing === "user" ? "environment" : "user";
-    try { const stream = await openStream(next); streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = stream; await attach(stream); setFacing(next); }
-    catch { setBanner("Basculement caméra impossible."); }
+    const previous = streamRef.current;
+    streamRef.current = null;
+    stopStream(previous);
+    if (videoRef.current) videoRef.current.srcObject = null;
+    await wait(500);
+    try {
+      const stream = await openStream(next);
+      streamRef.current = stream;
+      await attach(stream);
+      setFacing(next);
+    } catch {
+      if (previous) {
+        try {
+          const again = await openStream(facing);
+          streamRef.current = again;
+          await attach(again);
+        } catch { /* le canal précédent est perdu */ }
+      }
+      setBanner("Basculement caméra impossible.");
+    }
   }
   async function startRecording() {
     const canvas = canvasRef.current; const camera = streamRef.current;
